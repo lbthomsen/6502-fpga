@@ -59,3 +59,5 @@ build/
 tools/
 *.vcd
 *.fst
+sim/vectors/klaus/
+sim/vectors/harte/

@@ -7,8 +7,8 @@
 #   make flash               write the bitstream to SPI flash
 #   make lint                verilator lint of TOP
 #
-# Simulators: system verilator if installed, otherwise the copy unpacked
-# under tools/root (see README).
+# Tools: system packages, or the copies scripts/local_tools.sh unpacks
+# into tools/ (used automatically when present).
 
 BOARD ?= colorlight_i5
 TOP   ?= bringup_top
@@ -31,17 +31,13 @@ endif
 # ---------------------------------------------------------------------------
 # Tools
 # ---------------------------------------------------------------------------
-LOCAL_TOOLS := $(CURDIR)/tools/root/usr
+# Tools unpacked by scripts/local_tools.sh take precedence when present.
+local_tool = $(if $(wildcard tools/$(1)),$(CURDIR)/tools/$(1),$(1))
 
-ifeq ($(shell command -v verilator 2>/dev/null),)
-    VERILATOR := VERILATOR_ROOT=$(LOCAL_TOOLS)/share/verilator $(LOCAL_TOOLS)/bin/verilator
-else
-    VERILATOR := verilator
-endif
-
+VERILATOR  ?= $(call local_tool,verilator)
 YOSYS      ?= yosys
-NEXTPNR    ?= nextpnr-ecp5
-ECPPACK    ?= ecppack
+NEXTPNR    ?= $(call local_tool,nextpnr-ecp5)
+ECPPACK    ?= $(call local_tool,ecppack)
 LOADER     ?= openFPGALoader
 
 # ---------------------------------------------------------------------------
@@ -62,6 +58,25 @@ sim_%: sim/tb_%.v $(COMMON_SRCS)
 		|| (cat $(BUILD)/sim/$*.build.log; false)
 	@cd $(BUILD)/sim && ./obj_$*/Vtb_$* | tee $*.log
 	@! grep -q FAIL $(BUILD)/sim/$*.log
+
+# CPU test vectors (downloaded by sim/vectors/fetch.sh, converted to hex).
+$(BUILD)/sim/klaus.hex: sim/vectors/klaus/6502_functional_test.bin
+	@mkdir -p $(BUILD)/sim
+	python3 -I -c "import sys; d=open(sys.argv[1],'rb').read(); open(sys.argv[2],'w').write('\\n'.join('%02x' % b for b in d) + '\\n')" $< $@
+
+sim/vectors/klaus/6502_functional_test.bin:
+	sim/vectors/fetch.sh
+
+sim_cpu_klaus: $(BUILD)/sim/klaus.hex
+
+# Tom Harte single-step tests: HARTE_TESTS per opcode (of 10000).
+HARTE_TESTS ?= 1000
+$(BUILD)/sim/harte.hex: sim/vectors/harte_to_hex.py $(wildcard sim/vectors/harte/*.json)
+	@mkdir -p $(BUILD)/sim
+	@test -d sim/vectors/harte || (echo "run: sim/vectors/fetch.sh harte"; false)
+	python3 -I sim/vectors/harte_to_hex.py sim/vectors/harte $(HARTE_TESTS) $@
+
+sim_cpu_harte: $(BUILD)/sim/harte.hex
 
 # The bring-up top needs board sources (with simulation models of ECP5 cells).
 SIM_EXTRA_bringup_top := $(BOARD_SRCS)

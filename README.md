@@ -37,10 +37,12 @@ Speeds: 1 Hz, 2 Hz, 5 Hz, 10 Hz, 100 Hz, 1 kHz, 10 kHz, full machine speed.
 constraints/          LPF pin constraints per board
 rtl/common/           clock_control, debounce
 rtl/video/            video_timing, tmds_encoder, dvi_out, test_pattern
-rtl/cpu/              6502 core (in progress)
+rtl/cpu/              cpu_6502: cycle-accurate NMOS 6502
 rtl/board/<board>/    PLL and top levels for a board
 rtl/sim_models/       ECP5 primitive models and an HDMI capture model (simulation only)
 sim/                  testbenches (tb_<name>.v -> make sim_<name>)
+sim/vectors/          fetch.sh + converters for third-party CPU test vectors
+scripts/              local_tools.sh: toolchain into tools/ without root
 doc/datasheets/       W65C02S, ECP5 family and sysIO datasheets
 doc/wiki/             source of the wiki page
 ```
@@ -53,12 +55,13 @@ Install these on Debian/Ubuntu:
 sudo apt install yosys nextpnr-ecp5 fpga-trellis verilator iverilog gtkwave openfpgaloader
 ```
 
-If the system has no verilator, the Makefile uses a copy unpacked into
-`tools/root` (`apt-get download verilator && dpkg -x verilator_*.deb tools/root`).
+Without root, `scripts/local_tools.sh` unpacks verilator, nextpnr-ecp5 and
+trellis into `tools/`; the Makefile then uses them automatically.
 
 ## Building
 
 ```
+sim/vectors/fetch.sh     # Klaus Dormann's test (add 'harte' for Tom Harte's)
 make sim                 # all testbenches
 make sim_bringup_top     # full design incl. HDMI decode -> build/sim/bringup_*.ppm
 make lint
@@ -81,7 +84,9 @@ make flash               # write to SPI flash
 
 1. Board bring-up: clock control, LED/button boards, HDMI test pattern. Done
    in simulation; not yet tested on hardware.
-2. Cycle-accurate 6502 core, verified with Klaus Dormann's functional test.
+2. Cycle-accurate 6502 core. Done for the documented opcodes: passes Klaus
+   Dormann's functional test and all 1.51M Tom Harte single-step tests
+   (cycle by cycle). Next: undocumented opcodes, then a 65C02 option.
 3. Apple IIe: memory map, soft switches, text/lores/hires video, keyboard.
 4. C64: PLA banking, VIC-II, CIA, SID.
 5. SD card (SPI) with floppy images: Disk II for the IIe, 1541 for the C64.
