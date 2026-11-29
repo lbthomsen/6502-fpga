@@ -164,7 +164,7 @@ The power-on state is running at full speed.
 
 The HDMI connector is driven as plain DVI:
 
-* <code>video_timing</code>: 640 &times; 480 at 60 Hz (800 &times; 525 total, negative syncs). It uses a 25 MHz pixel clock, which every monitor tried accepts in place of 25.175 MHz.
+* <code>video_timing</code>: 640 &times; 480 at 60 Hz (800 &times; 525 total, negative syncs). It uses a 25 MHz pixel clock, which most monitors accept in place of 25.175 MHz.
 * <code>tmds_encoder</code>: the DVI 1.0 8b/10b TMDS encoder, with transition minimisation and DC balancing.
 * <code>dvi_out</code>: three encoders plus 10:1 serialisers. Each channel shifts 2 bits per 125 MHz clock into an <code>ODDRX1F</code> DDR output cell, giving 250 Mbit/s per lane. The TMDS clock lane sends <code>0000011111</code>.
 * The P pins are declared <code>LVCMOS33D</code>, so the ECP5 generates the N side of each pair.

@@ -1,5 +1,5 @@
 // VGA-style timing generator. Defaults: 640x480 @ 60 Hz (25 MHz pixel clock,
-// close enough to 25.175 MHz for every monitor tried so far).
+// close enough to 25.175 MHz for most monitors).
 // Outputs are registered and aligned with each other.
 
 module video_timing #(
