@@ -42,6 +42,7 @@ module tb_apple1;
     apple1 #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .ROM_FILE("../firmware/apple1_rom.hex")) dut (
         .clk(clk), .rst(rst), .cpu_ce(cpu_ce),
         .uart_rx(uart_to_dut), .uart_tx(uart_from_dut),
+        .display_char(), .display_strobe(), .display_clear(), .display_busy(1'b0),
         .ram_addr(ram_addr), .ram_wdata(ram_wdata), .ram_we(ram_we), .ram_rdata(ram_rdata),
         .bus_addr(), .bus_data(), .bus_rw(), .bus_sync(), .cpu_pc(cpu_pc)
     );

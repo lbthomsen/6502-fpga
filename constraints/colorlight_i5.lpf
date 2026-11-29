@@ -38,58 +38,61 @@ IOBUF  PORT "gpdi_dp[3]" IO_TYPE=LVCMOS33D DRIVE=4;
 
 # ---------------------------------------------------------------------------
 # LED/button I/O boards (8 channels each, one per 8-pin group).
-# Channel n of a board is pin n of its group (litex pmod order).
+#
+# The extension board headers P2..P6 each carry two groups, A (upper) and B
+# (lower), each with its own 3V3 and GND (pin names from Tom Verbeure's
+# extension board pin mapping). Channel n of a board is IO(n+1) of its group,
+# i.e. standard PMOD order, the same as on the iCESugar.
 # Output: high = LED on.  Input: button pulls high, board has 10k pull-down.
 #
-#   led_addr_hi  pmodd  (P2)  address bus 15..8
-#   led_addr_lo  pmode  (P3)  address bus 7..0
-#   led_data     pmodf  (P3)  data bus 7..0
-#   led_status   pmodg  (P4)  status / control signals
-#   btn          pmodi  (P5)  clock control buttons
+#   led_addr_hi  P2B (litex pmodd)  address bus 15..8
+#   led_addr_lo  P3A (litex pmode)  address bus 7..0
+#   led_data     P3B (litex pmodf)  data bus 7..0
+#   led_status   P4A (litex pmodg)  status / control signals
+#   btn          P5A (litex pmodi)  clock control buttons
 #
-# Avoided: pmodc (shares on-module LED and reset), pmodh (only 6 pins),
-# pmodj (shares UART). pmodk and pmodl are kept free for SD card and keyboard.
-# ---------------------------------------------------------------------------
+# Avoided: P2A (shares the on-module LED and reset), P4B (only 6 pins),
+# P5B (shares the UART). P6A and P6B are kept free for SD card and keyboard.
 
-# pmodd: J20 L18 M18 N17 G20 K20 L20 N18
-LOCATE COMP "led_addr_hi[0]" SITE "J20";
-LOCATE COMP "led_addr_hi[1]" SITE "L18";
-LOCATE COMP "led_addr_hi[2]" SITE "M18";
-LOCATE COMP "led_addr_hi[3]" SITE "N17";
-LOCATE COMP "led_addr_hi[4]" SITE "G20";
-LOCATE COMP "led_addr_hi[5]" SITE "K20";
-LOCATE COMP "led_addr_hi[6]" SITE "L20";
-LOCATE COMP "led_addr_hi[7]" SITE "N18";
+# P2B (pmodd), IO1..IO8
+LOCATE COMP "led_addr_hi[0]" SITE "G20";
+LOCATE COMP "led_addr_hi[1]" SITE "K20";
+LOCATE COMP "led_addr_hi[2]" SITE "L20";
+LOCATE COMP "led_addr_hi[3]" SITE "N18";
+LOCATE COMP "led_addr_hi[4]" SITE "J20";
+LOCATE COMP "led_addr_hi[5]" SITE "L18";
+LOCATE COMP "led_addr_hi[6]" SITE "M18";
+LOCATE COMP "led_addr_hi[7]" SITE "N17";
 
-# pmode: C17 B18 B20 F20 A18 A19 B19 D20
-LOCATE COMP "led_addr_lo[0]" SITE "C17";
-LOCATE COMP "led_addr_lo[1]" SITE "B18";
-LOCATE COMP "led_addr_lo[2]" SITE "B20";
-LOCATE COMP "led_addr_lo[3]" SITE "F20";
-LOCATE COMP "led_addr_lo[4]" SITE "A18";
-LOCATE COMP "led_addr_lo[5]" SITE "A19";
-LOCATE COMP "led_addr_lo[6]" SITE "B19";
-LOCATE COMP "led_addr_lo[7]" SITE "D20";
+# P3A (pmode), IO1..IO8
+LOCATE COMP "led_addr_lo[0]" SITE "A18";
+LOCATE COMP "led_addr_lo[1]" SITE "A19";
+LOCATE COMP "led_addr_lo[2]" SITE "B19";
+LOCATE COMP "led_addr_lo[3]" SITE "D20";
+LOCATE COMP "led_addr_lo[4]" SITE "C17";
+LOCATE COMP "led_addr_lo[5]" SITE "B18";
+LOCATE COMP "led_addr_lo[6]" SITE "B20";
+LOCATE COMP "led_addr_lo[7]" SITE "F20";
 
-# pmodf: D1 C1 C2 E3 E2 D2 B1 A3
-LOCATE COMP "led_data[0]" SITE "D1";
-LOCATE COMP "led_data[1]" SITE "C1";
-LOCATE COMP "led_data[2]" SITE "C2";
-LOCATE COMP "led_data[3]" SITE "E3";
-LOCATE COMP "led_data[4]" SITE "E2";
-LOCATE COMP "led_data[5]" SITE "D2";
-LOCATE COMP "led_data[6]" SITE "B1";
-LOCATE COMP "led_data[7]" SITE "A3";
+# P3B (pmodf), IO1..IO8
+LOCATE COMP "led_data[0]" SITE "E2";
+LOCATE COMP "led_data[1]" SITE "D2";
+LOCATE COMP "led_data[2]" SITE "B1";
+LOCATE COMP "led_data[3]" SITE "A3";
+LOCATE COMP "led_data[4]" SITE "D1";
+LOCATE COMP "led_data[5]" SITE "C1";
+LOCATE COMP "led_data[6]" SITE "C2";
+LOCATE COMP "led_data[7]" SITE "E3";
 
-# pmodg: H4 G3 F1 F2 H3 F3 E4 E1
-LOCATE COMP "led_status[0]" SITE "H4";
-LOCATE COMP "led_status[1]" SITE "G3";
-LOCATE COMP "led_status[2]" SITE "F1";
-LOCATE COMP "led_status[3]" SITE "F2";
-LOCATE COMP "led_status[4]" SITE "H3";
-LOCATE COMP "led_status[5]" SITE "F3";
-LOCATE COMP "led_status[6]" SITE "E4";
-LOCATE COMP "led_status[7]" SITE "E1";
+# P4A (pmodg), IO1..IO8
+LOCATE COMP "led_status[0]" SITE "H3";
+LOCATE COMP "led_status[1]" SITE "F3";
+LOCATE COMP "led_status[2]" SITE "E4";
+LOCATE COMP "led_status[3]" SITE "E1";
+LOCATE COMP "led_status[4]" SITE "H4";
+LOCATE COMP "led_status[5]" SITE "G3";
+LOCATE COMP "led_status[6]" SITE "F1";
+LOCATE COMP "led_status[7]" SITE "F2";
 
 IOBUF PORT "led_addr_hi[0]" IO_TYPE=LVCMOS33 DRIVE=4;
 IOBUF PORT "led_addr_hi[1]" IO_TYPE=LVCMOS33 DRIVE=4;
@@ -124,16 +127,16 @@ IOBUF PORT "led_status[5]"  IO_TYPE=LVCMOS33 DRIVE=4;
 IOBUF PORT "led_status[6]"  IO_TYPE=LVCMOS33 DRIVE=4;
 IOBUF PORT "led_status[7]"  IO_TYPE=LVCMOS33 DRIVE=4;
 
-# pmodi: D18 G5 F5 E5 D17 D16 E6 F4  (buttons, active high). Internal pull-downs
+# P5A (pmodi), IO1..IO8: buttons, active high. Internal pull-downs
 # keep the inputs at "not pressed" when no button board is fitted.
-LOCATE COMP "btn[0]" SITE "D18";
-LOCATE COMP "btn[1]" SITE "G5";
-LOCATE COMP "btn[2]" SITE "F5";
-LOCATE COMP "btn[3]" SITE "E5";
-LOCATE COMP "btn[4]" SITE "D17";
-LOCATE COMP "btn[5]" SITE "D16";
-LOCATE COMP "btn[6]" SITE "E6";
-LOCATE COMP "btn[7]" SITE "F4";
+LOCATE COMP "btn[0]" SITE "D17";
+LOCATE COMP "btn[1]" SITE "D16";
+LOCATE COMP "btn[2]" SITE "E6";
+LOCATE COMP "btn[3]" SITE "F4";
+LOCATE COMP "btn[4]" SITE "D18";
+LOCATE COMP "btn[5]" SITE "G5";
+LOCATE COMP "btn[6]" SITE "F5";
+LOCATE COMP "btn[7]" SITE "E5";
 IOBUF PORT "btn[0]" IO_TYPE=LVCMOS33 PULLMODE=DOWN;
 IOBUF PORT "btn[1]" IO_TYPE=LVCMOS33 PULLMODE=DOWN;
 IOBUF PORT "btn[2]" IO_TYPE=LVCMOS33 PULLMODE=DOWN;

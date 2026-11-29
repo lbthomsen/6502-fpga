@@ -96,6 +96,7 @@ module icesugar_apple1_top (
     apple1 #(.CLK_HZ(CLK_HZ)) machine (
         .clk(clk), .rst(por || btn_pressed[5]), .cpu_ce(cpu_ce),
         .uart_rx(uart_rx), .uart_tx(uart_tx),
+        .display_char(), .display_strobe(), .display_clear(), .display_busy(1'b0),
         .ram_addr(ram_addr), .ram_wdata(ram_wdata), .ram_we(ram_we), .ram_rdata(ram_rdata),
         .bus_addr(bus_addr), .bus_data(bus_data), .bus_rw(bus_rw), .bus_sync(bus_sync),
         .cpu_pc()

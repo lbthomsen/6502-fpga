@@ -13,9 +13,9 @@ Detailed documentation: <https://stm32world.com/wiki/FPGA_6502_(Apple_IIe_and_C6
 - **6502 core**: all 256 NMOS opcodes, documented and undocumented. Passes
   Klaus Dormann's functional test, and all 2,560,000 of Tom Harte's
   single-step tests, matching a real chip cycle by cycle.
-- **Apple-1 style machine**: running on a real iCESugar v1.5, with the
-  monitor and Integer BASIC on a serial terminal. Also builds for the
-  Colorlight i5 (not yet tested on hardware).
+- **Apple-1 style machine**: running on a real iCESugar v1.5 and a real
+  Colorlight i5, with the monitor and Integer BASIC on a serial terminal. On
+  the Colorlight its 40x24 screen is also shown on HDMI.
 - **Colorlight bring-up** (HDMI test pattern, LED/button boards, clock
   control): verified in simulation, bitstream builds.
 
@@ -29,14 +29,22 @@ channel is one FPGA pin, driven high to light the LED, or read as an input
 that the button pulls high; the board has a 10k pull-down and RC filtering),
 see <https://stm32world.com/wiki/ColorLight_I5>.
 
-| Group  | Use                     |
-|--------|-------------------------|
-| pmodd  | LEDs: address bus 15..8 |
-| pmode  | LEDs: address bus 7..0  |
-| pmodf  | LEDs: data bus 7..0     |
-| pmodg  | LEDs: status            |
-| pmodi  | Buttons: clock control  |
-| pmodk/l| Reserved: SD card, keyboard |
+The extension board headers P2..P6 each carry two 8-pin groups, A (upper)
+and B (lower), each with its own 3V3 and GND; one I/O board per group.
+Channel n of a board is IOn+1 of its group (standard PMOD order).
+
+| Header group | litex name | Use                     |
+|--------------|------------|-------------------------|
+| P2B          | pmodd      | LEDs: address bus 15..8 |
+| P3A          | pmode      | LEDs: address bus 7..0  |
+| P3B          | pmodf      | LEDs: data bus 7..0     |
+| P4A          | pmodg      | LEDs: status            |
+| P5A          | pmodi      | Buttons: clock control  |
+| P6A/P6B      | pmodk/l    | Reserved: SD card, keyboard |
+
+Avoid P2A (shares the on-module LED and reset), P4B (only 6 pins) and P5B
+(shares the serial port). The button inputs have internal pull-downs, so the
+machines run normally without a button board.
 
 ### iCESugar v1.5 (`BOARD=icesugar`)
 
@@ -66,6 +74,10 @@ $E000-$EFFF  Apple-1 Integer BASIC (if fetched, see below)
 $F800-$FFFF  monitor
 ```
 
+On the Colorlight the screen also appears on HDMI (640x480, 40x24
+characters, blinking `@` cursor, scrolling). Ctrl-L clears it, like the
+Apple-1's CLEAR SCREEN key.
+
 The monitor (`firmware/monitor/monitor.s`) is an original program that uses
 the Woz Monitor's command syntax: `XXXX`, `XXXX.YYYY`, `XXXX: AA BB`,
 `XXXXR`. `E000R` starts BASIC; `E2B3R` re-enters it without losing the
@@ -83,6 +95,9 @@ firmware/apple1_basic/fetch.sh
 make bit BOARD=icesugar TOP=icesugar_apple1_top
 make prog BOARD=icesugar TOP=icesugar_apple1_top
 scripts/apple1_terminal_test.py /dev/ttyACM0       # needs pyserial
+
+make prog TOP=apple1_top                           # Colorlight (with HDMI)
+microcom -p /dev/ttyACM0 -s 115200
 ```
 
 ## Layout
@@ -90,7 +105,8 @@ scripts/apple1_terminal_test.py /dev/ttyACM0       # needs pyserial
 ```
 constraints/          pin constraints per board (.lpf ECP5, .pcf iCE40)
 rtl/common/           clock_control, debounce, uart_rx, uart_tx
-rtl/video/            video_timing, tmds_encoder, dvi_out, test_pattern
+rtl/video/            video_timing, tmds_encoder, dvi_out, test_pattern,
+                      text_screen (+ make_font.py, text_font.hex)
 rtl/cpu/              cpu_6502: cycle-accurate NMOS 6502
 rtl/machines/         machines (apple1)
 rtl/board/<board>/    PLL and top levels for a board

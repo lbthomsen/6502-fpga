@@ -122,6 +122,8 @@ $(BUILD)/sim/harte.hex: sim/vectors/harte_to_hex.py $(wildcard sim/vectors/harte
 sim_cpu_harte: $(BUILD)/sim/harte.hex
 
 sim_apple1: $(FW)/apple1_rom.hex
+sim_apple1_hdmi: $(FW)/apple1_rom.hex
+SIM_EXTRA_apple1_hdmi := $(BOARD_SRCS)
 
 # The bring-up top needs board sources (with simulation models of ECP5 cells).
 SIM_EXTRA_bringup_top := $(BOARD_SRCS)

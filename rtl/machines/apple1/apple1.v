@@ -10,7 +10,12 @@
 //   Input is converted as an Apple-1 keyboard would: lower case to upper
 //   case, backspace/delete to '_' (rubout), line feeds dropped.
 //   Output: carriage return becomes CR LF.
-//   Ctrl-R resets the CPU.
+//   Ctrl-R resets the CPU. Ctrl-L clears the screen (the Apple-1 CLEAR
+//   SCREEN key) on boards with a display.
+//
+// Display: every character written to DSP also appears on display_char with
+// a one-clock display_strobe. The CPU sees DSP busy while display_busy is high,
+// so a board without a display ties it low.
 //
 // Timing: the CPU advances on cpu_ce. RAM, ROM and I/O reads are registered,
 // so cpu_ce must be at least 2 clocks apart (always true at machine speed).
@@ -26,6 +31,12 @@ module apple1 #(
 
     input  wire        uart_rx,
     output wire        uart_tx,
+
+    // Optional display (e.g. text_screen on HDMI).
+    output wire [6:0]  display_char,
+    output reg         display_strobe = 1'b0,
+    output reg         display_clear  = 1'b0,
+    input  wire        display_busy,
 
     // RAM: data must be valid one clock after ram_addr changes.
     output wire [15:0] ram_addr,
@@ -122,7 +133,9 @@ module apple1 #(
     reg       lf_pending  = 1'b0;      // line feed after a carriage return
     reg       reset_request = 1'b0;
 
-    wire dsp_busy = dsp_pending || lf_pending || !tx_ready || tx_send;
+    wire dsp_busy = dsp_pending || lf_pending || !tx_ready || tx_send || display_busy || display_strobe;
+
+    assign display_char = dsp_char;
 
     // Keyboard conversion.
     reg [6:0] key;
@@ -143,8 +156,10 @@ module apple1 #(
     end
 
     always @(posedge clk) begin
-        tx_send       <= 1'b0;
-        reset_request <= 1'b0;
+        tx_send        <= 1'b0;
+        reset_request  <= 1'b0;
+        display_strobe <= 1'b0;
+        display_clear  <= 1'b0;
 
         fifo_push <= 1'b0;
 
@@ -162,6 +177,8 @@ module apple1 #(
             if (rx_valid) begin
                 if (rx_data[6:0] == 7'h12) begin
                     reset_request <= 1'b1;                           // Ctrl-R
+                end else if (rx_data[6:0] == 7'h0c) begin
+                    display_clear <= 1'b1;                           // Ctrl-L
                 end else if (rx_data[6:0] != 7'h0a) begin
                     fifo_in   <= key;
                     fifo_push <= 1'b1;
@@ -187,8 +204,9 @@ module apple1 #(
                     case (addr[1:0])
                         2'd1: kbd_cr <= data_out;
                         2'd2: if (dsp_cr[2] && !dsp_busy) begin      // data register (not DDR)
-                            dsp_char    <= data_out[6:0];
-                            dsp_pending <= 1'b1;
+                            dsp_char       <= data_out[6:0];
+                            dsp_pending    <= 1'b1;
+                            display_strobe <= 1'b1;
                         end
                         2'd3: dsp_cr <= data_out;
                         default: ;
