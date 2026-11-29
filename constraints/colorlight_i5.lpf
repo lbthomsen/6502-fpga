@@ -1,0 +1,143 @@
+# Colorlight i5 v7.0 (LFE5U-25F-6BG381C) on the Colorlight extension board.
+# Pins from litex-boards colorlight_i5.py.
+
+BLOCK RESETPATHS;
+BLOCK ASYNCPATHS;
+
+# ---------------------------------------------------------------------------
+# 25 MHz oscillator
+# ---------------------------------------------------------------------------
+LOCATE COMP "clk_25" SITE "P3";
+IOBUF  PORT "clk_25" IO_TYPE=LVCMOS33;
+FREQUENCY PORT "clk_25" 25 MHZ;
+
+# On-module LED (active low). Shared with pmodc pin 3.
+LOCATE COMP "led_n" SITE "U16";
+IOBUF  PORT "led_n" IO_TYPE=LVCMOS33;
+
+# ---------------------------------------------------------------------------
+# UART (via the extension board's debugger). Shares pmodj pins 0 and 4.
+# ---------------------------------------------------------------------------
+LOCATE COMP "uart_tx" SITE "J17";
+LOCATE COMP "uart_rx" SITE "H18";
+IOBUF  PORT "uart_tx" IO_TYPE=LVCMOS33;
+IOBUF  PORT "uart_rx" IO_TYPE=LVCMOS33;
+
+# ---------------------------------------------------------------------------
+# HDMI (GPDI). Only the P side is located; LVCMOS33D drives the N pin.
+# gpdi_dp[0..2] = TMDS data 0..2, gpdi_dp[3] = TMDS clock.
+# ---------------------------------------------------------------------------
+LOCATE COMP "gpdi_dp[0]" SITE "G19";
+LOCATE COMP "gpdi_dp[1]" SITE "E20";
+LOCATE COMP "gpdi_dp[2]" SITE "C20";
+LOCATE COMP "gpdi_dp[3]" SITE "J19";
+IOBUF  PORT "gpdi_dp[0]" IO_TYPE=LVCMOS33D DRIVE=4;
+IOBUF  PORT "gpdi_dp[1]" IO_TYPE=LVCMOS33D DRIVE=4;
+IOBUF  PORT "gpdi_dp[2]" IO_TYPE=LVCMOS33D DRIVE=4;
+IOBUF  PORT "gpdi_dp[3]" IO_TYPE=LVCMOS33D DRIVE=4;
+
+# ---------------------------------------------------------------------------
+# LED/button I/O boards (8 channels each, one per 8-pin group).
+# Channel n of a board is pin n of its group (litex pmod order).
+# Output: high = LED on.  Input: button pulls high, board has 10k pull-down.
+#
+#   led_addr_hi  pmodd  (P2)  address bus 15..8
+#   led_addr_lo  pmode  (P3)  address bus 7..0
+#   led_data     pmodf  (P3)  data bus 7..0
+#   led_status   pmodg  (P4)  status / control signals
+#   btn          pmodi  (P5)  clock control buttons
+#
+# Avoided: pmodc (shares on-module LED and reset), pmodh (only 6 pins),
+# pmodj (shares UART). pmodk and pmodl are kept free for SD card and keyboard.
+# ---------------------------------------------------------------------------
+
+# pmodd: J20 L18 M18 N17 G20 K20 L20 N18
+LOCATE COMP "led_addr_hi[0]" SITE "J20";
+LOCATE COMP "led_addr_hi[1]" SITE "L18";
+LOCATE COMP "led_addr_hi[2]" SITE "M18";
+LOCATE COMP "led_addr_hi[3]" SITE "N17";
+LOCATE COMP "led_addr_hi[4]" SITE "G20";
+LOCATE COMP "led_addr_hi[5]" SITE "K20";
+LOCATE COMP "led_addr_hi[6]" SITE "L20";
+LOCATE COMP "led_addr_hi[7]" SITE "N18";
+
+# pmode: C17 B18 B20 F20 A18 A19 B19 D20
+LOCATE COMP "led_addr_lo[0]" SITE "C17";
+LOCATE COMP "led_addr_lo[1]" SITE "B18";
+LOCATE COMP "led_addr_lo[2]" SITE "B20";
+LOCATE COMP "led_addr_lo[3]" SITE "F20";
+LOCATE COMP "led_addr_lo[4]" SITE "A18";
+LOCATE COMP "led_addr_lo[5]" SITE "A19";
+LOCATE COMP "led_addr_lo[6]" SITE "B19";
+LOCATE COMP "led_addr_lo[7]" SITE "D20";
+
+# pmodf: D1 C1 C2 E3 E2 D2 B1 A3
+LOCATE COMP "led_data[0]" SITE "D1";
+LOCATE COMP "led_data[1]" SITE "C1";
+LOCATE COMP "led_data[2]" SITE "C2";
+LOCATE COMP "led_data[3]" SITE "E3";
+LOCATE COMP "led_data[4]" SITE "E2";
+LOCATE COMP "led_data[5]" SITE "D2";
+LOCATE COMP "led_data[6]" SITE "B1";
+LOCATE COMP "led_data[7]" SITE "A3";
+
+# pmodg: H4 G3 F1 F2 H3 F3 E4 E1
+LOCATE COMP "led_status[0]" SITE "H4";
+LOCATE COMP "led_status[1]" SITE "G3";
+LOCATE COMP "led_status[2]" SITE "F1";
+LOCATE COMP "led_status[3]" SITE "F2";
+LOCATE COMP "led_status[4]" SITE "H3";
+LOCATE COMP "led_status[5]" SITE "F3";
+LOCATE COMP "led_status[6]" SITE "E4";
+LOCATE COMP "led_status[7]" SITE "E1";
+
+IOBUF PORT "led_addr_hi[0]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_addr_hi[1]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_addr_hi[2]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_addr_hi[3]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_addr_hi[4]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_addr_hi[5]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_addr_hi[6]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_addr_hi[7]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_addr_lo[0]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_addr_lo[1]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_addr_lo[2]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_addr_lo[3]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_addr_lo[4]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_addr_lo[5]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_addr_lo[6]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_addr_lo[7]" IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_data[0]"    IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_data[1]"    IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_data[2]"    IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_data[3]"    IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_data[4]"    IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_data[5]"    IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_data[6]"    IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_data[7]"    IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_status[0]"  IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_status[1]"  IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_status[2]"  IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_status[3]"  IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_status[4]"  IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_status[5]"  IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_status[6]"  IO_TYPE=LVCMOS33 DRIVE=4;
+IOBUF PORT "led_status[7]"  IO_TYPE=LVCMOS33 DRIVE=4;
+
+# pmodi: D18 G5 F5 E5 D17 D16 E6 F4  (buttons, active high)
+LOCATE COMP "btn[0]" SITE "D18";
+LOCATE COMP "btn[1]" SITE "G5";
+LOCATE COMP "btn[2]" SITE "F5";
+LOCATE COMP "btn[3]" SITE "E5";
+LOCATE COMP "btn[4]" SITE "D17";
+LOCATE COMP "btn[5]" SITE "D16";
+LOCATE COMP "btn[6]" SITE "E6";
+LOCATE COMP "btn[7]" SITE "F4";
+IOBUF PORT "btn[0]" IO_TYPE=LVCMOS33 PULLMODE=NONE;
+IOBUF PORT "btn[1]" IO_TYPE=LVCMOS33 PULLMODE=NONE;
+IOBUF PORT "btn[2]" IO_TYPE=LVCMOS33 PULLMODE=NONE;
+IOBUF PORT "btn[3]" IO_TYPE=LVCMOS33 PULLMODE=NONE;
+IOBUF PORT "btn[4]" IO_TYPE=LVCMOS33 PULLMODE=NONE;
+IOBUF PORT "btn[5]" IO_TYPE=LVCMOS33 PULLMODE=NONE;
+IOBUF PORT "btn[6]" IO_TYPE=LVCMOS33 PULLMODE=NONE;
+IOBUF PORT "btn[7]" IO_TYPE=LVCMOS33 PULLMODE=NONE;
