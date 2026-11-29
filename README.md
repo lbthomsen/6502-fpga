@@ -4,7 +4,7 @@ An Apple IIe and a Commodore 64 on one FPGA. They share a 6502 core, an HDMI
 video path, and a run-time configurable CPU clock, so you can single-step the
 machine and watch its buses on LED boards.
 
-Detailed documentation: <https://stm32world.com/wiki/6502>
+Detailed documentation: <https://stm32world.com/wiki/FPGA_6502_(Apple_IIe_and_C64)>
 
 ## Hardware
 
