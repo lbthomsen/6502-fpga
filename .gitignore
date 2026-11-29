@@ -61,3 +61,4 @@ tools/
 *.fst
 sim/vectors/klaus/
 sim/vectors/harte/
+firmware/apple1_basic/vendor/

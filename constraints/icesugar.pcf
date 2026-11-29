@@ -1,0 +1,43 @@
+# iCESugar v1.5 (iCE40UP5K-SG48). Pins from MuseLab's io.pcf.
+#
+# J5 jumpers fitted: iCELink UART <-> FPGA pins 4 (rx) and 6 (tx), which
+# makes PMOD1 unusable for I/O boards. PMOD4 has only 4 signals (shared with
+# the DIP switch). PMOD2 and PMOD3 take the 8-channel LED/button boards.
+#
+# Board channel n = n-th pin of the group in MuseLab order
+# (P_1 P_2 P_3 P_4 P_9 P_10 P_11 P_12).
+
+set_io clk_12     35
+
+set_io uart_rx    4
+set_io uart_tx    6
+
+set_io led_r_n    40
+set_io led_g_n    41
+set_io led_b_n    39
+
+set_io sw[0]      18
+set_io sw[1]      19
+set_io sw[2]      20
+set_io sw[3]      21
+
+# PMOD2: LED board
+set_io led_board[0] 46
+set_io led_board[1] 44
+set_io led_board[2] 42
+set_io led_board[3] 37
+set_io led_board[4] 36
+set_io led_board[5] 38
+set_io led_board[6] 43
+set_io led_board[7] 45
+
+# PMOD3: button board (active high). Pull-ups let the design detect a
+# missing board (all inputs high); the board's 10k pull-downs override them.
+set_io -pullup yes btn[0] 34
+set_io -pullup yes btn[1] 31
+set_io -pullup yes btn[2] 27
+set_io -pullup yes btn[3] 25
+set_io -pullup yes btn[4] 23
+set_io -pullup yes btn[5] 26
+set_io -pullup yes btn[6] 28
+set_io -pullup yes btn[7] 32
