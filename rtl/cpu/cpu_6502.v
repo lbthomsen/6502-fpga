@@ -21,7 +21,12 @@
 // irq_n is level sensitive, nmi_n falling-edge sensitive; both are sampled
 // on ce edges and polled on the second-to-last cycle of each instruction.
 //
-// Undocumented opcodes currently execute as 2-cycle NOPs.
+// The undocumented NMOS opcodes are implemented too: the stable ones (SLO,
+// RLA, SRE, RRA, SAX, LAX, DCP, ISC, ANC, ALR, ARR, SBX, LAS, the NOPs with
+// their addressing modes), the "unstable" stores SHA/SHX/SHY/TAS (value ANDed
+// with the address high byte + 1, which also replaces the high byte on a page
+// cross), ANE/LXA with a fixed magic constant, and JAM (the CPU locks up
+// until reset).
 
 module cpu_6502 (
     input  wire        clk,
@@ -77,7 +82,16 @@ module cpu_6502 (
                      OP_INX = 6'd28, OP_INY = 6'd29, OP_DEX = 6'd30, OP_DEY = 6'd31,
                      OP_CLC = 6'd32, OP_SEC = 6'd33, OP_CLI = 6'd34, OP_SEI = 6'd35,
                      OP_CLV = 6'd36, OP_CLD = 6'd37, OP_SED = 6'd38, OP_PHA = 6'd39,
-                     OP_PHP = 6'd40, OP_PLA = 6'd41, OP_PLP = 6'd42;
+                     OP_PHP = 6'd40, OP_PLA = 6'd41, OP_PLP = 6'd42,
+                     // undocumented
+                     OP_SLO = 6'd43, OP_RLA = 6'd44, OP_SRE = 6'd45, OP_RRA = 6'd46,
+                     OP_SAX = 6'd47, OP_LAX = 6'd48, OP_DCP = 6'd49, OP_ISC = 6'd50,
+                     OP_ANC = 6'd51, OP_ALR = 6'd52, OP_ARR = 6'd53, OP_ANE = 6'd54,
+                     OP_LXA = 6'd55, OP_SBX = 6'd56, OP_SHA = 6'd57, OP_SHX = 6'd58,
+                     OP_SHY = 6'd59, OP_TAS = 6'd60, OP_LAS = 6'd61, OP_JAM = 6'd62;
+
+    // ANE and LXA OR the accumulator with a chip-dependent constant.
+    localparam [7:0] MAGIC = 8'hee;
 
     // Instruction phases. Address calculation runs in PH_ADDR (step counter t);
     // the remaining phases all access the effective address ea.
@@ -96,6 +110,7 @@ module cpu_6502 (
     reg [15:0] ea = 16'd0;           // effective address / pointer
     reg [7:0]  tmp = 8'd0;           // operand, RMW data, address low byte
     reg        crossed = 1'b0;       // index or branch crossed a page
+    reg [7:0]  base_hi = 8'd0;       // high byte before indexing (SHA/SHX/SHY/TAS)
     reg [15:0] vector = 16'hfffe;
 
     reg        take_int  = 1'b1;     // replace the next opcode with an interrupt
@@ -154,6 +169,47 @@ module cpu_6502 (
                 kind = K_READ;
                 op   = OP_NOP;
             end
+        end else if (ir[1:0] == 2'b11) begin
+            // Undocumented: an ALU-group op combined with the matching
+            // shift/increment group op, using the ALU group's addressing.
+            case (ir[4:2])
+                3'd0: mode = M_IZX;
+                3'd1: mode = M_ZP;
+                3'd2: mode = M_IMM;
+                3'd3: mode = M_ABS;
+                3'd4: mode = M_IZY;
+                3'd5: mode = (ir[7:6] == 2'b10) ? M_ZPY : M_ZPX;
+                3'd6: mode = M_ABY;
+                default: mode = (ir[7:6] == 2'b10) ? M_ABY : M_ABX;
+            endcase
+            case (ir[7:5])
+                3'd0: begin kind = K_RMW;   op = OP_SLO; end
+                3'd1: begin kind = K_RMW;   op = OP_RLA; end
+                3'd2: begin kind = K_RMW;   op = OP_SRE; end
+                3'd3: begin kind = K_RMW;   op = OP_RRA; end
+                3'd4: begin kind = K_WRITE; op = OP_SAX; end
+                3'd5: begin kind = K_READ;  op = OP_LAX; end
+                3'd6: begin kind = K_RMW;   op = OP_DCP; end
+                default: begin kind = K_RMW; op = OP_ISC; end
+            endcase
+            if (ir[4:2] == 3'd2) begin
+                kind = K_READ;
+                case (ir[7:5])
+                    3'd0, 3'd1: op = OP_ANC;
+                    3'd2:    op = OP_ALR;
+                    3'd3:    op = OP_ARR;
+                    3'd4:    op = OP_ANE;
+                    3'd5:    op = OP_LXA;
+                    3'd6:    op = OP_SBX;
+                    default: op = OP_SBC;
+                endcase
+            end
+            case (ir)
+                8'h93, 8'h9f: op = OP_SHA;
+                8'h9b:        op = OP_TAS;
+                8'hbb:        op = OP_LAS;
+                default: ;
+            endcase
         end else begin
             case (ir)
                 8'h00: mode = M_BRK;
@@ -245,7 +301,28 @@ module cpu_6502 (
                 8'hf6: begin mode = M_ZPX; kind = K_RMW; op = OP_INC; end
                 8'hfe: begin mode = M_ABX; kind = K_RMW; op = OP_INC; end
 
-                default: ;                   // NOP (incl. undocumented for now)
+                // Undocumented NOPs with addressing modes (they still read).
+                8'h80, 8'h82, 8'hc2, 8'he2:
+                    begin mode = M_IMM; kind = K_READ; end
+                8'h04, 8'h44, 8'h64:
+                    begin mode = M_ZP;  kind = K_READ; end
+                8'h14, 8'h34, 8'h54, 8'h74, 8'hd4, 8'hf4:
+                    begin mode = M_ZPX; kind = K_READ; end
+                8'h0c:
+                    begin mode = M_ABS; kind = K_READ; end
+                8'h1c, 8'h3c, 8'h5c, 8'h7c, 8'hdc, 8'hfc:
+                    begin mode = M_ABX; kind = K_READ; end
+
+                // Undocumented stores.
+                8'h9c: begin mode = M_ABX; kind = K_WRITE; op = OP_SHY; end
+                8'h9e: begin mode = M_ABY; kind = K_WRITE; op = OP_SHX; end
+
+                // JAM.
+                8'h02, 8'h12, 8'h22, 8'h32, 8'h42, 8'h52,
+                8'h62, 8'h72, 8'h92, 8'hb2, 8'hd2, 8'hf2:
+                    op = OP_JAM;
+
+                default: ;                   // implied NOPs (1A, 3A, ...)
             endcase
         end
     end
@@ -329,59 +406,86 @@ module cpu_6502 (
         end
     endfunction
 
-    // Shifts and increments shared by accumulator and memory forms:
-    // returns {c, result}.
+    // Shifts and increments shared by accumulator and memory forms
+    // (including the undocumented combinations): returns {c, result}.
     function [8:0] alu_shift(input [5:0] op_in, input [7:0] val, input c_in);
         begin
             case (op_in)
-                OP_ASL:  alu_shift = {val[7], val[6:0], 1'b0};
-                OP_ROL:  alu_shift = {val[7], val[6:0], c_in};
-                OP_LSR:  alu_shift = {val[0], 1'b0, val[7:1]};
-                OP_ROR:  alu_shift = {val[0], c_in, val[7:1]};
-                OP_INC:  alu_shift = {c_in, val + 8'd1};
-                OP_DEC:  alu_shift = {c_in, val - 8'd1};
-                default: alu_shift = {c_in, val};
+                OP_ASL, OP_SLO: alu_shift = {val[7], val[6:0], 1'b0};
+                OP_ROL, OP_RLA: alu_shift = {val[7], val[6:0], c_in};
+                OP_LSR, OP_SRE: alu_shift = {val[0], 1'b0, val[7:1]};
+                OP_ROR, OP_RRA: alu_shift = {val[0], c_in, val[7:1]};
+                OP_INC, OP_ISC: alu_shift = {c_in, val + 8'd1};
+                OP_DEC, OP_DCP: alu_shift = {c_in, val - 8'd1};
+                default:        alu_shift = {c_in, val};
             endcase
         end
     endfunction
 
-    // Result of executing op with operand data_in (read instructions) or on
-    // registers (implied instructions). Applied on the instruction's last cycle.
+    // Second operation of the undocumented read-modify-write combinations,
+    // applied to the value written back.
+    function [5:0] rmw_second(input [5:0] op_in);
+        begin
+            case (op_in)
+                OP_SLO:  rmw_second = OP_ORA;
+                OP_RLA:  rmw_second = OP_AND;
+                OP_SRE:  rmw_second = OP_EOR;
+                OP_RRA:  rmw_second = OP_ADC;
+                OP_DCP:  rmw_second = OP_CMP;
+                OP_ISC:  rmw_second = OP_SBC;
+                default: rmw_second = OP_NOP;
+            endcase
+        end
+    endfunction
+
+    // Result of executing alu_op on operand alu_in: data_in for read
+    // instructions, registers for implied ones, and the written-back value for
+    // the second half of undocumented read-modify-write instructions.
+    // Applied on the instruction's last cycle.
+    wire       rmw_combo = (phase == PH_RMW_WRITE);
+    wire [5:0] alu_op    = rmw_combo ? rmw_second(op) : op;
+    wire [7:0] alu_in    = rmw_combo ? tmp : data_in;
+
     reg [7:0] ex_a, ex_x, ex_y, ex_s;
     reg       ex_n, ex_v, ex_d, ex_i, ex_z, ex_c;
     reg [11:0] arith;
     reg [8:0]  cmp;
     reg [8:0]  shifted;
+    reg [7:0]  anded;
+    reg [4:0]  arr_lo, arr_hi;
 
     always @(*) begin
         ex_a = a;  ex_x = x;  ex_y = y;  ex_s = s;
         ex_n = flag_n; ex_v = flag_v; ex_d = flag_d; ex_i = flag_i; ex_z = flag_z; ex_c = flag_c;
         arith   = 12'd0;
         cmp     = 9'd0;
-        shifted = alu_shift(op, a, flag_c);
+        shifted = alu_shift(alu_op, a, flag_c);
+        anded   = a & alu_in;
+        arr_lo  = 5'd0;
+        arr_hi  = 5'd0;
 
-        case (op)
-            OP_ORA: begin ex_a = a | data_in; ex_n = ex_a[7]; ex_z = (ex_a == 0); end
-            OP_AND: begin ex_a = a & data_in; ex_n = ex_a[7]; ex_z = (ex_a == 0); end
-            OP_EOR: begin ex_a = a ^ data_in; ex_n = ex_a[7]; ex_z = (ex_a == 0); end
+        case (alu_op)
+            OP_ORA: begin ex_a = a | alu_in; ex_n = ex_a[7]; ex_z = (ex_a == 0); end
+            OP_AND: begin ex_a = a & alu_in; ex_n = ex_a[7]; ex_z = (ex_a == 0); end
+            OP_EOR: begin ex_a = a ^ alu_in; ex_n = ex_a[7]; ex_z = (ex_a == 0); end
             OP_ADC: begin
-                arith = alu_adc(a, data_in, flag_c, flag_d);
+                arith = alu_adc(a, alu_in, flag_c, flag_d);
                 {ex_n, ex_v, ex_z, ex_c, ex_a} = arith;
             end
             OP_SBC: begin
-                arith = alu_sbc(a, data_in, flag_c, flag_d);
+                arith = alu_sbc(a, alu_in, flag_c, flag_d);
                 {ex_n, ex_v, ex_z, ex_c, ex_a} = arith;
             end
             OP_CMP, OP_CPX, OP_CPY: begin
-                cmp  = {1'b0, (op == OP_CMP) ? a : (op == OP_CPX) ? x : y} - {1'b0, data_in};
+                cmp  = {1'b0, (alu_op == OP_CMP) ? a : (alu_op == OP_CPX) ? x : y} - {1'b0, alu_in};
                 ex_c = !cmp[8];
                 ex_n = cmp[7];
                 ex_z = (cmp[7:0] == 0);
             end
-            OP_BIT: begin ex_n = data_in[7]; ex_v = data_in[6]; ex_z = ((a & data_in) == 0); end
-            OP_LDA: begin ex_a = data_in; ex_n = ex_a[7]; ex_z = (ex_a == 0); end
-            OP_LDX: begin ex_x = data_in; ex_n = ex_x[7]; ex_z = (ex_x == 0); end
-            OP_LDY: begin ex_y = data_in; ex_n = ex_y[7]; ex_z = (ex_y == 0); end
+            OP_BIT: begin ex_n = alu_in[7]; ex_v = alu_in[6]; ex_z = ((a & alu_in) == 0); end
+            OP_LDA: begin ex_a = alu_in; ex_n = ex_a[7]; ex_z = (ex_a == 0); end
+            OP_LDX: begin ex_x = alu_in; ex_n = ex_x[7]; ex_z = (ex_x == 0); end
+            OP_LDY: begin ex_y = alu_in; ex_n = ex_y[7]; ex_z = (ex_y == 0); end
             OP_ASL, OP_ROL, OP_LSR, OP_ROR: begin
                 {ex_c, ex_a} = shifted;
                 ex_n = ex_a[7];
@@ -404,6 +508,47 @@ module cpu_6502 (
             OP_CLV: ex_v = 1'b0;
             OP_CLD: ex_d = 1'b0;
             OP_SED: ex_d = 1'b1;
+
+            // ---- undocumented ----
+            OP_LAX: begin ex_a = alu_in; ex_x = alu_in; ex_n = alu_in[7]; ex_z = (alu_in == 0); end
+            OP_LAS: begin
+                ex_a = alu_in & s; ex_x = ex_a; ex_s = ex_a;
+                ex_n = ex_a[7]; ex_z = (ex_a == 0);
+            end
+            OP_ANC: begin ex_a = anded; ex_n = anded[7]; ex_z = (anded == 0); ex_c = anded[7]; end
+            OP_ALR: begin
+                ex_a = {1'b0, anded[7:1]}; ex_c = anded[0];
+                ex_n = 1'b0; ex_z = (ex_a == 0);
+            end
+            OP_ARR: begin
+                ex_a = {flag_c, anded[7:1]};
+                ex_n = flag_c;
+                ex_z = (ex_a == 0);
+                if (!flag_d) begin
+                    ex_c = ex_a[6];
+                    ex_v = ex_a[6] ^ ex_a[5];
+                end else begin
+                    // NMOS decimal mode: BCD-adjust the rotated value.
+                    ex_v   = anded[6] ^ ex_a[6];
+                    arr_lo = {1'b0, anded[3:0]} + {4'd0, anded[0]};
+                    arr_hi = {1'b0, anded[7:4]} + {4'd0, anded[4]};
+                    if (arr_lo > 5'd5) ex_a = {ex_a[7:4], ex_a[3:0] + 4'd6};
+                    ex_c = (arr_hi > 5'd5);
+                    if (ex_c) ex_a = ex_a + 8'h60;
+                end
+            end
+            OP_ANE: begin ex_a = (a | MAGIC) & x & alu_in; ex_n = ex_a[7]; ex_z = (ex_a == 0); end
+            OP_LXA: begin
+                ex_a = (a | MAGIC) & alu_in; ex_x = ex_a;
+                ex_n = ex_a[7]; ex_z = (ex_a == 0);
+            end
+            OP_SBX: begin
+                cmp  = {1'b0, a & x} - {1'b0, alu_in};
+                ex_x = cmp[7:0];
+                ex_c = !cmp[8];
+                ex_n = cmp[7];
+                ex_z = (cmp[7:0] == 0);
+            end
             default: ;
         endcase
     end
@@ -415,6 +560,18 @@ module cpu_6502 (
     // Bus outputs (combinational from state)
     // -----------------------------------------------------------------------
     wire [15:0] stack_addr = {8'h01, s};
+
+    // SHA/SHX/SHY/TAS store a register ANDed with (base high byte + 1).
+    wire       unstable_store = (op == OP_SHA || op == OP_SHX || op == OP_SHY || op == OP_TAS);
+    reg  [7:0] unstable_reg;
+    always @(*) begin
+        case (op)
+            OP_SHX:  unstable_reg = x;
+            OP_SHY:  unstable_reg = y;
+            default: unstable_reg = a & x;          // SHA, and TAS (via S = A & X)
+        endcase
+    end
+    wire [7:0] unstable_value = unstable_reg & (base_hi + 8'd1);
     wire        index_crossed = crossed;
 
     // In ABX/ABY (t3) and IZY (t4) a read that did not cross a page is the
@@ -439,8 +596,13 @@ module cpu_6502 (
             case (op)
                 OP_STA:  data_out = a;
                 OP_STX:  data_out = x;
-                default: data_out = y;
+                OP_STY:  data_out = y;
+                OP_SAX:  data_out = a & x;
+                default: data_out = unstable_value;      // SHA, SHX, SHY, TAS
             endcase
+            // The unstable stores put their value on the high address lines
+            // when the index crossed a page.
+            if (unstable_store && crossed) addr = {unstable_value, ea[7:0]};
         end else if (phase != PH_ADDR) begin
             addr     = ea;
             rw       = 1'b0;
@@ -449,6 +611,8 @@ module cpu_6502 (
             addr = pc;
         end else begin
             case (mode)
+                // JAM: reads $FFFF, $FFFE, $FFFE, then $FFFF until reset.
+                M_IMP: addr = (t == 3'd3 || t == 3'd4) ? 16'hfffe : 16'hffff;
                 M_ZPX, M_ZPY: addr = ea;
                 M_ABS, M_ABX, M_ABY, M_REL, M_JMP:
                     addr = (t == 3'd3) ? ea : pc;
@@ -554,7 +718,7 @@ module cpu_6502 (
                 if (mode == M_IMM) pc <= pc + 16'd1;
                 case (kind)
                     K_READ: begin
-                        a <= ex_a;  x <= ex_x;  y <= ex_y;
+                        a <= ex_a;  x <= ex_x;  y <= ex_y;  s <= ex_s;
                         flag_n <= ex_n; flag_v <= ex_v; flag_z <= ex_z; flag_c <= ex_c;
                         t <= 3'd0;
                         take_int <= int_poll;
@@ -564,6 +728,7 @@ module cpu_6502 (
                         phase <= PH_RMW_DUMMY;
                     end
                     default: begin               // write
+                        if (op == OP_TAS) s <= a & x;
                         t <= 3'd0;
                         take_int <= int_poll;
                     end
@@ -577,6 +742,10 @@ module cpu_6502 (
                 phase  <= PH_RMW_WRITE;
 
             end else if (phase == PH_RMW_WRITE) begin
+                // Undocumented combinations apply their second operation
+                // (a no-op for the documented read-modify-write instructions).
+                a <= ex_a;
+                flag_n <= ex_n; flag_v <= ex_v; flag_z <= ex_z; flag_c <= ex_c;
                 t <= 3'd0;
                 take_int <= int_poll;
 
@@ -584,7 +753,9 @@ module cpu_6502 (
                 // ---- Address calculation and control flow --------------------
                 t <= t + 3'd1;
                 case (mode)
-                    M_IMP: begin
+                    M_IMP: if (op == OP_JAM) begin
+                        if (t == 3'd5) t <= 3'd5;            // locked until reset
+                    end else begin
                         a <= ex_a;  x <= ex_x;  y <= ex_y;  s <= ex_s;
                         flag_n <= ex_n; flag_v <= ex_v; flag_d <= ex_d;
                         flag_i <= ex_i; flag_z <= ex_z; flag_c <= ex_c;
@@ -626,6 +797,7 @@ module cpu_6502 (
                             end
                             3'd2: begin
                                 ea[15:8] <= data_in;
+                                base_hi  <= data_in;
                                 {crossed, ea[7:0]} <= ea_lo_plus_index;
                                 pc       <= pc + 16'd1;
                             end
@@ -660,6 +832,7 @@ module cpu_6502 (
                             3'd2: tmp <= data_in;
                             3'd3: begin
                                 ea[15:8] <= data_in;
+                                base_hi  <= data_in;
                                 {crossed, ea[7:0]} <= tmp_plus_y;
                             end
                             default: begin

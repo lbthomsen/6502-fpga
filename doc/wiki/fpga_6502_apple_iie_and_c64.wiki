@@ -2,7 +2,9 @@
 
 The project recreates an '''Apple IIe''' and a '''Commodore 64''' on a single FPGA. Both machines share a home-made, cycle-accurate 6502 core, a common HDMI video path and a CPU clock you can configure at run time. You can stop the machine, step it one cycle or one instruction at a time, and watch the address bus, data bus and control signals on LED boards. Floppy images will be read from an SD card.
 
-The code lives in [https://github.com/lbthomsen/6502-fpga lbthomsen/6502-fpga] on GitHub. It is written in plain Verilog, simulated with Verilator and built with the open-source yosys / nextpnr / Project Trellis toolchain.
+Along the way there is an '''Apple-1 style machine''' with Integer BASIC. It runs on the Colorlight i5 and on the much smaller [[ICESugar|iCESugar v1.5]] (iCE40UP5K), where it has been tested on real hardware.
+
+The code lives in [https://github.com/lbthomsen/6502-fpga lbthomsen/6502-fpga] on GitHub. It is written in plain Verilog, simulated with Verilator and built with the open-source yosys / nextpnr / Project Trellis / IceStorm toolchain.
 
 == Status ==
 
@@ -11,9 +13,11 @@ The code lives in [https://github.com/lbthomsen/6502-fpga lbthomsen/6502-fpga] o
 |-
 | Board bring-up: clock control, LED/button boards, HDMI test pattern || Done. Verified in simulation and the bitstream builds; not yet tested on hardware.
 |-
-| 6502 core || Done. Passes Klaus Dormann's functional test and all 1.51 million of Tom Harte's cycle-by-cycle tests for the documented opcodes.
+| 6502 core, all 256 NMOS opcodes (documented and undocumented) || Done. Passes Klaus Dormann's functional test and all 2.56 million of Tom Harte's cycle-by-cycle tests.
 |-
-| Undocumented NMOS opcodes (LAX, SAX, DCP, ...) || Next. Needed by many C64 programs.
+| Apple-1 style machine: own monitor, Integer BASIC, serial terminal || Done. '''Running on a real iCESugar v1.5.''' Also builds for the Colorlight i5 (not yet tried on hardware).
+|-
+| 65C02 option (for the enhanced IIe) || Next
 |-
 | Apple IIe: memory map, soft switches, text/lores/hires video, keyboard || Planned
 |-
@@ -37,6 +41,28 @@ The target is a [[ColorLight I5|Colorlight i5]] (revision 7.0) on the Colorlight
 * UART through the extension board's debugger
 
 Block RAM is enough for either machine's 64 KB of RAM plus its ROMs. Anything larger, such as the IIe's 64 KB auxiliary RAM or whole disk images, goes in SDRAM.
+
+=== iCESugar v1.5 ===
+
+The [[ICESugar|iCESugar v1.5]] runs the Apple-1 style machine:
+
+* Lattice iCE40UP5K-SG48: 5,280 LUT4, 128 KB SPRAM, 30 &times; 4 kbit block RAM, 12 MHz oscillator (pin 35)
+* The iCELink USB interface (pins: UART_TX P4, UART_RX P6, with the J5 jumpers fitted) gives a serial port (<code>/dev/ttyACM0</code>) and programming. <code>icesprog</code> writes the SPI flash when the J3 jumpers are set to "Prog flash".
+* RGB LED on pins 39 (blue), 40 (red) and 41 (green), active low. DIP switch on pins 18-21, shared with PMOD4.
+
+{| class="wikitable"
+! Header !! Use
+|-
+| PMOD1 || Not available: shares pins 4 and 6 with the serial port (and USB)
+|-
+| PMOD2 || LED board. DIP switches 1-2 select: address high, address low, data, or status
+|-
+| PMOD3 || Button board, with the same functions as on the Colorlight
+|-
+| PMOD4 || Only 4 signals (the DIP switch)
+|}
+
+The iCE40 has pull-ups but no pull-downs. The button pins therefore use pull-ups: when no button board is fitted, all eight read high and the design ignores them. When a board is fitted, its 10k pull-downs override the weak pull-ups, so the buttons read normally. The RGB LED is green while the CPU runs and red while it is stopped or stepping.
 
 === LED / button boards ===
 
@@ -171,7 +197,7 @@ The machines' native resolutions will be scaled into the 640 &times; 480 frame. 
 
 === 6502 core ===
 
-<code>rtl/cpu/cpu_6502.v</code> is a cycle-accurate NMOS 6502 written from scratch. Every bus cycle of the real chip is reproduced:
+<code>rtl/cpu/cpu_6502.v</code> is a cycle-accurate NMOS 6502 written from scratch. It implements all 256 opcodes, documented and undocumented. Every bus cycle of the real chip is reproduced:
 * dummy reads, such as the read of the next byte during implied instructions, and the read at the un-fixed address when indexing crosses a page
 * the dummy write of read-modify-write instructions (the old value is written back before the new one)
 * the page-crossing penalty cycles of indexed reads and taken branches
@@ -181,6 +207,28 @@ Further details:
 * NMOS decimal mode is exact, including the N, V and Z flags after decimal ADC and the results for invalid BCD digits.
 * Interrupts are polled on the second-to-last cycle of each instruction, as on the real chip. This reproduces its quirks: SEI or CLI take effect one instruction late, and a taken branch that doesn't cross a page delays an IRQ. An NMI that arrives during a BRK or IRQ sequence takes over its vector.
 * NMI is edge-triggered and IRQ is level-triggered. RDY stalls read cycles only (writes complete), like the NMOS part.
+
+==== Undocumented opcodes ====
+
+The undocumented opcodes fall out of the NMOS decode logic, and many C64 programs depend on them. They are all implemented:
+
+{| class="wikitable"
+! Group !! Opcodes !! Behaviour
+|-
+| Read-modify-write combinations || SLO, RLA, SRE, RRA, DCP, ISC || The full read-modify-write cycle sequence (including the dummy write), then ORA, AND, EOR, ADC, CMP or SBC with the written value
+|-
+| Load and store || LAX, LAS, SAX || LAX loads A and X; LAS loads A, X and S with memory AND S; SAX stores A AND X
+|-
+| Immediate || ANC, ALR, ARR, SBX, SBC ($EB) || ARR includes the NMOS decimal-mode adjustment and its odd V and C flags
+|-
+| "Unstable" || ANE, LXA || Use the magic constant $EE. It varies between real chips; $EE is the value Tom Harte's tests were recorded with (derived from all 10,000 tests of each).
+|-
+| "Unstable" stores || SHA, SHX, SHY, TAS || Store the register AND (address high byte + 1). When indexing crosses a page, that value also replaces the address high byte, as on the real chip. TAS also sets S = A AND X.
+|-
+| NOPs || 27 of them || Use their real addressing modes, including the read of the operand and the page-crossing cycle
+|-
+| JAM || 12 of them || Lock the CPU until reset, with the real chip's bus pattern: reads of $FFFF, $FFFE, $FFFE, then $FFFF forever
+|}
 
 ==== Bus interface ====
 
@@ -208,7 +256,7 @@ Further details:
 |-
 | Klaus Dormann's 6502 functional test, all documented opcodes, binary and decimal arithmetic || Reaches the success trap at $3469: 30.6 million instructions, about 96 million cycles
 |-
-| Tom Harte's single-step tests (SingleStepTests/65x02, NMOS 6502), 10,000 per opcode for all 151 documented opcodes. The tests were recorded from a real chip. || '''1,510,000 of 1,510,000 pass.''' Every bus cycle's address, data and direction match, as do the final registers and memory.
+| Tom Harte's single-step tests (SingleStepTests/65x02, NMOS 6502), 10,000 per opcode for '''all 256 opcodes''', documented and undocumented. The tests were recorded from a real chip. || '''2,560,000 of 2,560,000 pass.''' Every bus cycle's address, data and direction match, as do the final registers and memory.
 |-
 | Reset || 7 cycles, then a fetch from the reset vector; S = $FD, I set
 |}
@@ -218,12 +266,103 @@ The Harte testbench was itself checked by planting a bug: making ROR shift in 0 
 ==== Size ====
 
 {| class="wikitable"
-! !! LUT4 !! FF !! Fmax (speed grade 6)
+! !! LUT4 !! FF !! Fmax
 |-
-| cpu_6502 (place and route of the core alone) || about 1,600 || 100 || 68 MHz
+| cpu_6502 on ECP5 (place and route of the core alone, speed grade 6) || about 1,900 || 108 || 60 MHz
+|-
+| cpu_6502 on iCE40 (synthesis) || about 1,770 || 108 || &ndash;
 |}
 
-Decimal mode costs almost nothing. Most of the logic is the instruction decode and the address and register multiplexers, which leaves room to shrink it later if LUTs get tight.
+The undocumented opcodes add about 300 LUTs. Decimal mode costs almost nothing. Most of the logic is the instruction decode and the address and register multiplexers, which leaves room to shrink it later if LUTs get tight.
+
+== Apple-1 style machine ==
+
+A small machine in the style of the Apple-1: the 6502, RAM, ROM, and an Apple-1 compatible PIA whose keyboard and display are a serial terminal. It was the quickest way to get the CPU running real software on real hardware, and it fits on both boards.
+
+{| class="wikitable"
+! Address !! Contents
+|-
+| $0000-$CFFF || RAM, 52 KB
+|-
+| $D010-$D013 || PIA: KBD, KBDCR, DSP, DSPCR (as on the Apple-1)
+|-
+| $E000-$EFFF || Apple-1 Integer BASIC (if fetched, see below)
+|-
+| $F800-$FFFF || Monitor
+|}
+
+=== Terminal ===
+
+Connect at 115200 8N1 (on the iCESugar <code>/dev/ttyACM0</code>, for example <code>picocom -b 115200 /dev/ttyACM0</code>).
+
+* Input is converted as an Apple-1 keyboard would: lower case becomes upper case, backspace and delete become <code>_</code> (the Apple-1 rubout), and line feeds are dropped.
+* Output: carriage return becomes CR LF.
+* A 256-character type-ahead buffer keeps keys typed while the CPU is busy.
+* '''Ctrl-R''' resets the CPU, like the Apple-1's RESET key.
+
+=== Monitor ===
+
+The monitor (<code>firmware/monitor/monitor.s</code>, 450 bytes) is an original program, not Apple's. It accepts the Woz Monitor's command syntax, so Apple-1 instructions and listings work with it:
+
+{| class="wikitable"
+! Command !! Action
+|-
+| <code>XXXX</code> || Examine the byte at XXXX
+|-
+| <code>XXXX.YYYY</code> || Dump XXXX to YYYY, 8 bytes per line
+|-
+| <code>.YYYY</code> || Dump from the last examined address to YYYY
+|-
+| <code>XXXX: AA BB ...</code> || Store bytes from XXXX (<code>: AA BB</code> continues)
+|-
+| <code>XXXXR</code> || Run the program at XXXX. It may return to the monitor with RTS.
+|}
+
+Several commands may share a line, and Escape cancels the line. Programs can call a stable entry table: <code>$F803</code> put_char, <code>$F806</code> get_char, <code>$F809</code> put_hex_byte, <code>$F80C</code> put_string.
+
+=== Integer BASIC ===
+
+<code>E000R</code> starts Steve Wozniak's Apple-1 Integer BASIC, and <code>E2B3R</code> re-enters it without clearing the program. Apple's code is not stored in the repository. <code>firmware/apple1_basic/fetch.sh</code> downloads it as source (Eric Smith's disassembly, adapted to ca65 by Jeff Tranter), and the build assembles it into the ROM with HIMEM set to $D000 instead of $1000, which gives programs the full 52 KB.
+
+BASIC treats a key pressed while it is working as "break", exactly as on the Apple-1. Wait for the <code>></code> prompt before typing the next line, or paste with a per-line delay.
+
+=== On the iCESugar ===
+
+A session on the real board (<code>scripts/apple1_terminal_test.py</code>):
+
+<pre>
+6502-FPGA MONITOR
+\300: A9 48 20 03 F8 A9 49 20 03 F8 60
+0300:2B
+\300R
+0300:A9
+HI
+\10: 42
+0010:FE
+\320: A7 10 20 09 F8 8A 20 09 F8 60      (LAX $10 - an undocumented opcode)
+0320:0B
+\320R
+0320:A7
+4242
+\E000R
+E000:4C
+
+>10 REM 6502-FPGA ON ICESUGAR
+>20 FOR I=1 TO 10
+>30 PRINT I*I;" ";
+>40 NEXT I
+>50 PRINT
+>60 PRINT 6502*2
+>70 END
+>RUN
+1 4 9 16 25 36 49 64 81 100
+13004
+
+>PRINT PEEK(77)
+208
+</pre>
+
+The machine uses 47% of the UP5K's logic (2,487 of 5,280 cells), 17 of its 30 block RAMs (8 KB ROM and the keyboard buffer), and 2 of its 4 SPRAM blocks for the 64 KB of RAM. It meets timing at 15.5 MHz, against the 12 MHz system clock.
 
 === PLL ===
 
@@ -244,14 +383,16 @@ The design is developed simulation-first. Every module has a self-checking Veril
 |-
 | tb_cpu_klaus || Reset sequence, then Klaus Dormann's functional test (about 35 s)
 |-
-| tb_cpu_harte || Tom Harte's single-step tests, compared cycle by cycle (1,000 per opcode by default; <code>make sim_cpu_harte HARTE_TESTS=10000</code> runs the full set in under a minute)
+| tb_cpu_harte || Tom Harte's single-step tests for all 256 opcodes, compared cycle by cycle (1,000 per opcode by default; <code>make sim_cpu_harte HARTE_TESTS=10000</code> runs all 2.56 million in under 1.5 minutes)
+|-
+| tb_apple1 || The Apple-1 machine driven through its serial port at 115200 baud: monitor commands, storing and running a program, rubout, Integer BASIC entering, listing and running a program, and Ctrl-R reset
 |}
 
 The CPU test vectors are third-party (Klaus Dormann's under GPL-3.0, Tom Harte's under MIT), so they are downloaded rather than stored in the repository:
 
 <pre>
 sim/vectors/fetch.sh          # Klaus Dormann's functional test
-sim/vectors/fetch.sh harte    # plus Tom Harte's tests (about 600 MB of JSON)
+sim/vectors/fetch.sh harte    # plus Tom Harte's tests (about 1 GB of JSON)
 </pre>
 
 === HDMI capture model ===
@@ -276,12 +417,14 @@ File:6502 fpga sim bus pattern.png|Pattern 3: the bus address ($4198) drawn as 1
 On Debian or Ubuntu:
 
 <pre>
-sudo apt install yosys nextpnr-ecp5 fpga-trellis verilator iverilog gtkwave openfpgaloader
+sudo apt install yosys nextpnr-ecp5 nextpnr-ice40 fpga-trellis fpga-icestorm verilator cc65 gtkwave openfpgaloader
 </pre>
+
+<code>icesprog</code> for the iCESugar comes from MuseLab's iCESugar repository.
 
 Older yosys / nextpnr / trellis builds in <code>/usr/local</code> may stop working after a system boost upgrade. Remove or rebuild them, because <code>/usr/local/bin</code> comes first in <code>PATH</code>.
 
-Without root, <code>scripts/local_tools.sh</code> unpacks Verilator, nextpnr-ecp5 and Project Trellis from the Debian archive into <code>tools/</code>, and the Makefile then uses them automatically. nextpnr and ecppack expect their databases under <code>/usr/share</code>, so their wrappers bind-mount the unpacked copy there in a private, unprivileged mount namespace (<code>unshare -rm</code>).
+Without root, <code>scripts/local_tools.sh</code> unpacks Verilator, nextpnr (ECP5 and iCE40), Project Trellis, IceStorm and cc65 from the Debian archive into <code>tools/</code>, and the Makefile then uses them automatically. nextpnr, ecppack and icepack expect their databases under <code>/usr/share</code>, so their wrappers bind-mount the unpacked copy there in a private, unprivileged mount namespace (<code>unshare -rm</code>).
 
 === Make targets ===
 
@@ -290,12 +433,27 @@ make sim                  # run all testbenches
 make sim_bringup_top      # one testbench; frames go to build/sim/bringup_*.ppm
 make lint                 # verilator lint of TOP
 make synth                # yosys only
-make bit                  # yosys + nextpnr + ecppack -> build/$(TOP).bit
-make prog                 # load into SRAM (openFPGALoader -b colorlight-i5)
+make bit                  # yosys + nextpnr + ecppack/icepack -> build/$(BOARD)/$(TOP).bit or .bin
+make prog                 # Colorlight: load into SRAM; iCESugar: write flash (icesprog)
 make flash                # write to SPI flash
+make firmware             # monitor (+ BASIC if fetched) -> build/firmware/apple1_rom.hex
 </pre>
 
-<code>TOP</code> (default <code>bringup_top</code>) and <code>BOARD</code> (default <code>colorlight_i5</code>) select the design.
+<code>BOARD</code> selects the board: <code>colorlight_i5</code> (the default) or <code>icesugar</code>. <code>TOP</code> selects the design:
+
+{| class="wikitable"
+! Board !! TOP !! Design
+|-
+| colorlight_i5 || bringup_top (default) || HDMI test patterns, clock control with a counter as the bus
+|-
+| colorlight_i5 || apple1_top || Apple-1 style machine, 64 KB block RAM, all LED boards
+|-
+| icesugar || icesugar_bringup_top (default) || Smoke test: serial echo, RGB LED, LED/button boards
+|-
+| icesugar || icesugar_apple1_top || Apple-1 style machine, 64 KB SPRAM
+|}
+
+For example: <code>make prog BOARD=icesugar TOP=icesugar_apple1_top</code>.
 
 === Resource use ===
 
@@ -306,7 +464,9 @@ Measured after place and route with nextpnr-ecp5 (speed grade 6):
 |-
 | bringup_top || about 600 || 429 || 0 || 38 MHz system clock (needs 25), 151 MHz TMDS clock (needs 125)
 |-
-| cpu_6502 (core only) || about 1,600 || 100 || 0 || 68 MHz
+| cpu_6502 (core only) || about 1,900 || 108 || 0 || 60 MHz
+|-
+| apple1_top (Apple-1 machine) || &ndash; || &ndash; || 37 (64 KB RAM, 8 KB ROM, keyboard buffer) || 41.6 MHz (needs 25)
 |}
 
 === Budget ===
@@ -318,7 +478,7 @@ The LFE5U-25F has 24,288 LUT4 and 56 block RAMs (18 kbit = 2 KB each). '''These 
 |-
 | Common: clock control, HDMI, debounce, LED boards || 600 (measured) || 0
 |-
-| 6502 core || 1,600 (measured) || 0
+| 6502 core, all opcodes || 1,900 (measured) || 0
 |-
 | colspan="3" | '''Apple IIe'''
 |-
@@ -330,7 +490,7 @@ The LFE5U-25F has 24,288 LUT4 and 56 block RAMs (18 kbit = 2 KB each). '''These 
 |-
 | Disk II and SD card || 1,500 || 2 (track buffer)
 |-
-| '''Apple IIe total''' || '''about 5,700 (23%)''' || '''about 45 of 56'''; the 64 KB auxiliary RAM goes in SDRAM
+| '''Apple IIe total''' || '''about 6,000 (25%)''' || '''about 45 of 56'''; the 64 KB auxiliary RAM goes in SDRAM
 |-
 | colspan="3" | '''Commodore 64'''
 |-
@@ -342,9 +502,9 @@ The LFE5U-25F has 24,288 LUT4 and 56 block RAMs (18 kbit = 2 KB each). '''These 
 |-
 | 64 KB RAM, BASIC, KERNAL and character ROMs || &ndash; || 32 + 10
 |-
-| 1541 drive: second 6502, 2 &times; VIA, GCR, SD card || 3,500 || 1 (2 KB RAM) + 8 (16 KB ROM)
+| 1541 drive: second 6502, 2 &times; VIA, GCR, SD card || 3,800 || 1 (2 KB RAM) + 8 (16 KB ROM)
 |-
-| '''C64 + 1541 total''' || '''about 13,700 (56%)''' || '''about 52 of 56''': tight
+| '''C64 + 1541 total''' || '''about 14,300 (59%)''' || '''about 52 of 56''': tight
 |}
 
 Logic is no problem for either machine. '''Block RAM is the real limit''' for the C64 with a 1541. The likely answer is to move the 64 KB of main RAM, or the ROMs, into the SDRAM, which is fast enough at 1 MHz CPU speed. The decision can wait until the C64 work starts.
@@ -352,15 +512,19 @@ Logic is no problem for either machine. '''Block RAM is the real limit''' for th
 == Source layout ==
 
 <pre>
-constraints/            LPF pin constraints per board
-rtl/common/             clock_control, debounce
+constraints/            pin constraints per board (.lpf for ECP5, .pcf for iCE40)
+rtl/common/             clock_control, debounce, uart_rx, uart_tx
 rtl/video/              video_timing, tmds_encoder, dvi_out, test_pattern
 rtl/cpu/                cpu_6502
-rtl/board/colorlight_i5 pll_25, bringup_top (and later the machine top levels)
+rtl/machines/apple1/    the Apple-1 style machine (board independent)
+rtl/board/colorlight_i5 pll_25, bringup_top, apple1_top
+rtl/board/icesugar/     icesugar_bringup_top, icesugar_apple1_top
 rtl/sim_models/         ECP5 primitive models, dvi_capture (simulation only)
+firmware/monitor/       the monitor (ca65)
+firmware/apple1_basic/  fetch script and link config for Apple-1 BASIC
 sim/                    testbenches: tb_<name>.v, run with make sim_<name>
 sim/vectors/            fetch.sh and converters for third-party CPU tests
-scripts/                local_tools.sh (toolchain without root)
+scripts/                local_tools.sh (toolchain without root), apple1_terminal_test.py
 doc/datasheets/         W65C02S, ECP5 family and sysIO datasheets
 doc/wiki/               source of this wiki page
 </pre>
@@ -369,8 +533,8 @@ All identifiers are snake_case.
 
 == Roadmap ==
 
-# '''6502 core.''' Done for the documented opcodes. Next: the undocumented NMOS opcodes (verified with Tom Harte's tests for those opcodes), then a 65C02 option for the enhanced IIe.
-# '''CPU on the board.''' Run the core from block RAM on the Colorlight i5, with the bus on the LED boards and single-stepping from the button board.
+# '''65C02 option''' for the enhanced IIe (Tom Harte's suite has 65C02 tests too).
+# '''Apple-1 machine on the Colorlight''' with an HDMI text display.
 # '''Apple IIe.''' 14.318 MHz master timing, the memory map and soft switches, text / lores / hires video scaled to HDMI, and a keyboard (PS/2 or UART).
 # '''Commodore 64.''' The 6510 I/O port, PLA banking, VIC-II (text, bitmap, sprites, badlines), 2 &times; CIA, and SID.
 # '''SD card.''' SPI-mode SD on pmodk, FAT, and image selection. A Disk II controller for <code>.dsk</code> / <code>.nib</code> / <code>.woz</code> images, and 1541 emulation for <code>.d64</code> images.

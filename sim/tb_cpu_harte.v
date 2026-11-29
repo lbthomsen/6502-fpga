@@ -7,7 +7,7 @@
 
 module tb_cpu_harte;
 
-    localparam integer MAX_WORDS  = 32_000_000;
+    localparam integer MAX_WORDS  = 56_000_000;
     localparam integer MAX_REPORT = 20;
 
     reg clk = 1'b0;
@@ -57,6 +57,11 @@ module tb_cpu_harte;
     reg [7:0]  exp_a, exp_x, exp_y, exp_s, exp_p;
     reg        bad;
     reg [8*200-1:0] why;
+
+    function is_jam(input [7:0] op);
+        is_jam = (op[3:0] == 4'h2) && (op[7:4] <= 4'h7 || op == 8'h92 || op == 8'hb2 ||
+                                       op == 8'hd2 || op == 8'hf2);
+    endfunction
 
     task fail(input [8*200-1:0] msg);
         begin
@@ -109,7 +114,7 @@ module tb_cpu_harte;
                 tick;
             end
             #1;
-            if (!sync) fail("instruction did not end after the expected cycle count");
+            if (!sync && !is_jam(opcode)) fail("instruction did not end after the expected cycle count");
 
             {exp_pc, exp_a, exp_x} = vec[pos];
             {exp_y, exp_s, exp_p}  = vec[pos + 1][31:8];
