@@ -1,9 +1,5 @@
 [[Category:MCU]][[Category:FPGA]][[Category:Work in progress]]
 
-[[File:65C02S Pinout.png|400px]]
-
-= 6502 on an FPGA =
-
 The project recreates an '''Apple IIe''' and a '''Commodore 64''' on a single FPGA. Both machines share a home-made, cycle-accurate 6502 core, a common HDMI video path and a CPU clock you can configure at run time. You can stop the machine, step it one cycle or one instruction at a time, and watch the address bus, data bus and control signals on LED boards. Floppy images will be read from an SD card.
 
 The code lives in [https://github.com/lbthomsen/6502-fpga lbthomsen/6502-fpga] on GitHub. It is written in plain Verilog, simulated with Verilator and built with the open-source yosys / nextpnr / Project Trellis toolchain.
