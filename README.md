@@ -41,6 +41,8 @@ rtl/cpu/              6502 core (in progress)
 rtl/board/<board>/    PLL and top levels for a board
 rtl/sim_models/       ECP5 primitive models and an HDMI capture model (simulation only)
 sim/                  testbenches (tb_<name>.v -> make sim_<name>)
+doc/datasheets/       W65C02S, ECP5 family and sysIO datasheets
+doc/wiki/             source of the wiki page
 ```
 
 ## Tools

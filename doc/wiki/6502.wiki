@@ -1,0 +1,277 @@
+[[Category:MCU]][[Category:FPGA]][[Category:Work in progress]]
+
+[[File:65C02S Pinout.png|400px]]
+
+= 6502 on an FPGA =
+
+The project recreates an '''Apple IIe''' and a '''Commodore 64''' on a single FPGA. Both machines share a home-made, cycle-accurate 6502 core, a common HDMI video path and a CPU clock you can configure at run time. You can stop the machine, step it one cycle or one instruction at a time, and watch the address bus, data bus and control signals on LED boards. Floppy images will be read from an SD card.
+
+The code lives in [https://github.com/lbthomsen/6502-fpga lbthomsen/6502-fpga] on GitHub. It is written in plain Verilog, simulated with Verilator and built with the open-source yosys / nextpnr / Project Trellis toolchain.
+
+== Status ==
+
+{| class="wikitable"
+! Milestone !! State
+|-
+| Board bring-up: clock control, LED/button boards, HDMI test pattern || Done, verified in simulation. Not yet tested on hardware.
+|-
+| 6502 core (verified with Klaus Dormann's functional test) || Next
+|-
+| Apple IIe: memory map, soft switches, text/lores/hires video, keyboard || Planned
+|-
+| Commodore 64: PLA banking, VIC-II, 2 &times; CIA, SID || Planned
+|-
+| SD card (SPI) with floppy images: Disk II (IIe) and 1541 (C64) || Planned
+|-
+| IIe auxiliary memory and disk buffers in SDRAM || Planned
+|}
+
+== Hardware ==
+
+=== FPGA board ===
+
+The target is a [[ColorLight I5|Colorlight i5]] (revision 7.0) on the Colorlight extension board:
+
+* Lattice ECP5 '''LFE5U-25F-6BG381C''': 24k LUT4, 56 &times; 18 kbit block RAM (about 112 KB)
+* 25 MHz oscillator (pin P3)
+* 8 MB SDRAM (EM638325, 32 bit)
+* HDMI connector on the extension board, driven directly from FPGA pins (DVI signalling)
+* UART through the extension board's debugger
+
+Block RAM is enough for either machine's 64 KB of RAM plus its ROMs. Anything larger, such as the IIe's 64 KB auxiliary RAM or whole disk images, goes in SDRAM.
+
+=== LED / button boards ===
+
+The extension board groups its I/O in eights, each group with its own 3.3 V and GND. The LED/button boards (see [[ColorLight I5]]) plug into one group each. Every channel is a single FPGA pin with a button, an LED and a MOSFET:
+
+* '''As an output''', driving the pin high turns on the MOSFET and the LED.
+* '''As an input''', the button pulls the pin to 3.3 V. A 10k pull-down holds it low otherwise, and the 220 &Omega; / 100 nF network filters it. The LED lights while the button is pressed. The FPGA input has no internal pull (<code>PULLMODE=NONE</code>), and the design also debounces each button digitally for 10 ms.
+
+Channel ''n'' of a board is pin ''n'' of its group, in the order the litex-boards platform file uses.
+
+{| class="wikitable"
+! Group !! Connector !! Use !! Pins (channel 0 &rarr; 7)
+|-
+| pmodd || P2 || LEDs: address bus A15..A8 (channel 0 = A8) || J20 L18 M18 N17 G20 K20 L20 N18
+|-
+| pmode || P3 || LEDs: address bus A7..A0 (channel 0 = A0) || C17 B18 B20 F20 A18 A19 B19 D20
+|-
+| pmodf || P3 || LEDs: data bus D7..D0 (channel 0 = D0) || D1 C1 C2 E3 E2 D2 B1 A3
+|-
+| pmodg || P4 || LEDs: status || H4 G3 F1 F2 H3 F3 E4 E1
+|-
+| pmodi || P5 || Buttons: clock control || D18 G5 F5 E5 D17 D16 E6 F4
+|-
+| pmodk || P6 || Reserved: SD card || R3 M4 L5 J16 N4 L4 P16 J18
+|-
+| pmodl || P6 || Reserved: keyboard / spare || R1 U1 W1 M1 T1 Y2 V1 N2
+|}
+
+These groups are deliberately left free:
+* '''pmodc''' shares pin 3 with the on-module LED and pin 7 with the reset button.
+* '''pmodh''' has only 6 usable pins.
+* '''pmodj''' shares pins 0 and 4 with the UART.
+
+==== Status LEDs (pmodg) ====
+
+{| class="wikitable"
+! Channel !! Signal !! Meaning
+|-
+| 0 || sync || The current bus cycle is an opcode fetch
+|-
+| 1 || rw || High = read, low = write
+|-
+| 2 || cpu_ce || Flashes for each CPU cycle (stretched to about 40 ms so single steps are visible)
+|-
+| 3 || running || The CPU clock is running (not stopped or stepping)
+|-
+| 4..6 || speed || Selected speed 0..7 (binary, channel 4 = LSB)
+|-
+| 7 || heartbeat || Blinks at about 0.75 Hz while the FPGA is configured
+|}
+
+==== Buttons (pmodi) ====
+
+{| class="wikitable"
+! Channel !! Function
+|-
+| 0 || Run / stop
+|-
+| 1 || Step one CPU cycle (when stopped)
+|-
+| 2 || Step one instruction: run until the next opcode fetch (when stopped)
+|-
+| 3 || Slower
+|-
+| 4 || Faster
+|-
+| 5 || Reset
+|-
+| 6 || Next video test pattern (bring-up only)
+|-
+| 7 || Unused
+|}
+
+== Architecture ==
+
+=== One clock, many enables ===
+
+Everything runs on a single system clock (25 MHz in the bring-up design; the machines will use a multiple of their master clock). Nothing uses a derived clock. The CPU and its bus peripherals advance only on clock cycles where '''<code>cpu_ce</code>''' is high. That makes stopping, stepping and slowing the CPU trivial, and the video keeps running while the CPU is halted, so the screen stays up while you single-step.
+
+<pre>
+                 +------------------+
+ machine_ce ---->|                  |
+ sync (CPU) ---->|  clock_control   |----> cpu_ce ----> 6502 core, RAM, I/O
+ buttons ------->|                  |----> running, speed_sel ----> status LEDs
+                 +------------------+
+
+ video_timing ----> machine video ----> dvi_out ----> HDMI      (never gated)
+</pre>
+
+=== clock_control ===
+
+<code>rtl/common/clock_control.v</code> produces <code>cpu_ce</code>:
+
+{| class="wikitable"
+! Speed !! Rate
+|-
+| 0 || 1 Hz
+|-
+| 1 || 2 Hz
+|-
+| 2 || 5 Hz
+|-
+| 3 || 10 Hz
+|-
+| 4 || 100 Hz
+|-
+| 5 || 1 kHz
+|-
+| 6 || 10 kHz
+|-
+| 7 || Full machine speed (follows <code>machine_ce</code>)
+|}
+
+* Speeds 0 to 6 come from a 32-bit phase accumulator (<code>inc = hz &times; 2<sup>32</sup> / CLK_HZ</code>), so any rate can be added.
+* At speed 7, <code>cpu_ce</code> is exactly the machine's own enable (for example 1.0205 MHz for the Apple IIe, or 0.985 MHz for a PAL C64). The CPU then stays cycle-locked to the video, as it does on the real hardware.
+* '''Step cycle''' issues exactly one <code>cpu_ce</code>.
+* '''Step instruction''' issues <code>cpu_ce</code> at the machine rate until at least one cycle has completed and the CPU presents SYNC (the next opcode fetch). The LEDs then show the address of the next instruction, with sync lit.
+* The step buttons are ignored while running. Speed changes take effect immediately.
+
+The power-on state is running at full speed.
+
+=== Video ===
+
+The HDMI connector is driven as plain DVI:
+
+* <code>video_timing</code>: 640 &times; 480 at 60 Hz (800 &times; 525 total, negative syncs). It uses a 25 MHz pixel clock, which every monitor tried accepts in place of 25.175 MHz.
+* <code>tmds_encoder</code>: the DVI 1.0 8b/10b TMDS encoder, with transition minimisation and DC balancing.
+* <code>dvi_out</code>: three encoders plus 10:1 serialisers. Each channel shifts 2 bits per 125 MHz clock into an <code>ODDRX1F</code> DDR output cell, giving 250 Mbit/s per lane. The TMDS clock lane sends <code>0000011111</code>.
+* The P pins are declared <code>LVCMOS33D</code>, so the ECP5 generates the N side of each pair.
+
+The machines' native resolutions will be scaled into the 640 &times; 480 frame. The Apple II's 280 &times; 192 (560 &times; 192 in double hires) doubles neatly to 560 &times; 384.
+
+=== PLL ===
+
+<code>pll_25</code> (an EHXPLLL) runs the VCO at 625 MHz from the 25 MHz input. It outputs 125 MHz (CLKOP, the TMDS bit clock) and 25 MHz (CLKOS, the pixel and system clock), both phase-aligned.
+
+== Simulation ==
+
+The design is developed simulation-first. Every module has a self-checking Verilator testbench in <code>sim/</code>. Each one prints <code>PASS</code> or <code>FAIL</code>, and <code>make</code> fails on any <code>FAIL</code>.
+
+{| class="wikitable"
+! Testbench !! What it checks
+|-
+| tb_tmds_encoder || All 256 byte values plus 20,000 random words decode back correctly. The four control codes are right. Running disparity stays within &plusmn;8.
+|-
+| tb_clock_control || Full speed follows <code>machine_ce</code>. Stop halts. A cycle step is exactly one cycle. An instruction step always stops at the first SYNC, whatever position it starts from. Speed clamps at 0 and 7. The 100 Hz rate is accurate. Steps are ignored while running.
+|-
+| tb_bringup_top || The whole FPGA design with simulation models of the ECP5 PLL and DDR cells. The HDMI output is captured and decoded, and the frames are checked pixel by pixel. The buttons are pressed through the debouncers and the LED boards are checked.
+|}
+
+=== HDMI capture model ===
+
+<code>rtl/sim_models/dvi_capture.v</code> is a simulation-only DVI receiver:
+# It samples the four TMDS lines on both edges of the bit clock.
+# It finds word alignment from the clock lane.
+# It decodes the control and data words.
+# It rebuilds the 640 &times; 480 frame, checks line lengths and line counts, and writes each frame as a PPM image.
+
+This tests the whole video chain (timing, TMDS encoding, serialisation and the DDR cells) without a monitor. Two frames captured from <code>tb_bringup_top</code>:
+
+<gallery widths=320px heights=240px>
+File:6502 fpga sim colour bars.png|Pattern 0: colour bars, decoded from the simulated HDMI bit stream
+File:6502 fpga sim bus pattern.png|Pattern 3: the bus address ($4198) drawn as 16 cells, the same value as the address LEDs
+</gallery>
+
+== Building ==
+
+=== Tools ===
+
+On Debian or Ubuntu:
+
+<pre>
+sudo apt install yosys nextpnr-ecp5 fpga-trellis verilator iverilog gtkwave openfpgaloader
+</pre>
+
+Older yosys / nextpnr / trellis builds in <code>/usr/local</code> may stop working after a system boost upgrade. Remove or rebuild them, because <code>/usr/local/bin</code> comes first in <code>PATH</code>. Without a system Verilator, the Makefile uses a copy unpacked into <code>tools/root</code>:
+
+<pre>
+cd tools && apt-get download verilator && dpkg -x verilator_*.deb root
+</pre>
+
+=== Make targets ===
+
+<pre>
+make sim                  # run all testbenches
+make sim_bringup_top      # one testbench; frames go to build/sim/bringup_*.ppm
+make lint                 # verilator lint of TOP
+make synth                # yosys only
+make bit                  # yosys + nextpnr + ecppack -> build/$(TOP).bit
+make prog                 # load into SRAM (openFPGALoader -b colorlight-i5)
+make flash                # write to SPI flash
+</pre>
+
+<code>TOP</code> (default <code>bringup_top</code>) and <code>BOARD</code> (default <code>colorlight_i5</code>) select the design.
+
+=== Resource use ===
+
+{| class="wikitable"
+! Design !! LUT4 !! FF !! CCU2C !! Notes
+|-
+| bringup_top || 610 || 429 || 358 || yosys <code>synth_ecp5 -abc9</code>, before place and route
+|}
+
+== Source layout ==
+
+<pre>
+constraints/            LPF pin constraints per board
+rtl/common/             clock_control, debounce
+rtl/video/              video_timing, tmds_encoder, dvi_out, test_pattern
+rtl/cpu/                6502 core
+rtl/board/colorlight_i5 pll_25, bringup_top (and later the machine top levels)
+rtl/sim_models/         ECP5 primitive models, dvi_capture (simulation only)
+sim/                    testbenches: tb_<name>.v, run with make sim_<name>
+doc/datasheets/         W65C02S, ECP5 family and sysIO datasheets
+doc/wiki/               source of this wiki page
+</pre>
+
+All identifiers are snake_case.
+
+== Roadmap ==
+
+# '''6502 core.''' Cycle-accurate NMOS 6502 with <code>cpu_ce</code>, SYNC, RDY, IRQ and NMI. Verified against Klaus Dormann's 6502 functional test and decimal test in simulation, with the cycle count checked per opcode. A 65C02 option will follow for the enhanced IIe.
+# '''Apple IIe.''' 14.318 MHz master timing, the memory map and soft switches, text / lores / hires video scaled to HDMI, and a keyboard (PS/2 or UART).
+# '''Commodore 64.''' The 6510 I/O port, PLA banking, VIC-II (text, bitmap, sprites, badlines), 2 &times; CIA, and SID.
+# '''SD card.''' SPI-mode SD on pmodk, FAT, and image selection. A Disk II controller for <code>.dsk</code> / <code>.nib</code> / <code>.woz</code> images, and 1541 emulation for <code>.d64</code> images.
+# '''SDRAM.''' IIe auxiliary memory and disk image buffers.
+
+== Miscellaneous links ==
+
+* [https://github.com/lbthomsen/6502-fpga Github Repository]
+* [https://github.com/lbthomsen/6502-fpga/raw/master/doc/datasheets/w65c02s.pdf W65C02S Datasheet]
+* [https://github.com/lbthomsen/6502-fpga/raw/master/doc/datasheets/ecp5_family_datasheet.pdf ECP5 Family Datasheet]
+* [https://github.com/lbthomsen/6502-fpga/raw/master/doc/datasheets/ecp5_sysio_usage_guide.pdf ECP5 sysIO Usage Guide]
+* [https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/colorlight_i5.py litex-boards Colorlight i5 platform] (pin source)
+* [https://tomverbeure.github.io/2021/01/22/The-Colorlight-i5-as-FPGA-development-board.html Tom Verbeure: The Colorlight i5 as FPGA development board]
+* [https://github.com/Klaus2m5/6502_65C02_functional_tests Klaus Dormann's 6502 functional tests]
