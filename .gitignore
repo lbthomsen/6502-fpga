@@ -62,3 +62,4 @@ tools/
 sim/vectors/klaus/
 sim/vectors/harte/
 firmware/apple1_basic/vendor/
+!rtl/video/text_font.hex
